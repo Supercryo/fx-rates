@@ -6,7 +6,8 @@ rates.json 의 현재 기준금리(now / nowL)를 공식 데이터에서 갱신�
 출처
   USD : FRED DFEDTARL / DFEDTARU (연방기금 목표 범위)   - FRED_API_KEY 필요
   AED : FRED IORB (UAE 기준금리는 IORB에 고정)           - FRED_API_KEY 필요
-  KRW : 한국은행 ECOS 722Y001 / 0101000 (기준금리)        - ECOS_API_KEY 필요
+  KRW : 한국은행 홈페이지 기준금리 변동 표 (당일 반영)
+        실패 시 ECOS 722Y001/0101000 일별 값 (ECOS_API_KEY)
   RUB : 러시아 중앙은행 key rate 페이지
   CHF : SNB 데이터 포털 snbgwdzid (LZ = SNB policy rate)
   JPY : 일본은행 연도별 발표문 목록 → 최신 "Statement on Monetary Policy"(PDF/HTML)의 "at around X percent"
@@ -87,21 +88,33 @@ def parse_snb(text):
     return latest[1]
 
 
-def find_boj_statement(index_html):
-    """연도별 목록에서 'Statement on Monetary Policy' 링크 중 가장 최근(파일명 kYYMMDD 기준)"""
+def parse_bok(html):
+    rows = re.findall(
+        r"<td[^>]*>\s*(\d{4})\s*</td>\s*<td[^>]*>\s*(\d{1,2})월\s*(\d{1,2})일\s*</td>\s*<td[^>]*>\s*([\d.]+)\s*</td>",
+        html)
+    if not rows:
+        raise ValueError("한국은행 표 없음")
+    best = max(rows, key=lambda r: (int(r[0]), int(r[1]), int(r[2])))
+    return float(best[3])
+
+
+def find_boj_statements(index_html):
+    """연도별 목록의 결정문 후보(kYYMMDDa.pdf/htm)를 최신순으로"""
     links = re.findall(
-        r'href="([^"]*?k(\d{6})a\.(?:pdf|htm))"[^>]*>\s*Statement on Monetary Policy\s*<', index_html)
+        r'href="([^"]*?/mopo/mpmdeci/(?:mpr|state)_\d{4}/k(\d{6})a\.(?:pdf|htm))"', index_html)
     if not links:
         raise ValueError("BOJ 발표문 링크 없음")
-    href = max(links, key=lambda x: x[1])[0]
-    if href.startswith("/"):
-        href = "https://www.boj.or.jp" + href
-    return href
+    out = []
+    for href, d in sorted(set(links), key=lambda x: x[1], reverse=True):
+        out.append("https://www.boj.or.jp" + href if href.startswith("/") else href)
+    return out
 
 
 def parse_boj(text):
     text = re.sub(r"<[^>]+>", " ", text)
     text = re.sub(r"\s+", " ", text)
+    if "call rate" not in text:
+        raise ValueError("BOJ 결정문 아님")
     m = re.search(r"at around ([\d.]+) percent", text)
     if not m:
         raise ValueError("BOJ 금리 문구 없음")
@@ -115,15 +128,16 @@ def fred(series, key):
     return parse_fred(get(url))
 
 
+def bok():
+    return parse_bok(get("https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200643"))
+
+
 def ecos(key):
+    # 일별 값만 사용 (월별 평균은 인상 직후 이전 금리가 나와서 제외)
     today = datetime.now(KST)
+    start = (today - timedelta(days=60)).strftime("%Y%m%d")
     base = f"https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100/722Y001"
-    try:  # 일별
-        start = (today - timedelta(days=120)).strftime("%Y%m%d")
-        return parse_ecos(get(f"{base}/D/{start}/{today:%Y%m%d}/0101000"))
-    except Exception:
-        start = (today - timedelta(days=400)).strftime("%Y%m")
-        return parse_ecos(get(f"{base}/M/{start}/{today:%Y%m}/0101000"))
+    return parse_ecos(get(f"{base}/D/{start}/{today:%Y%m%d}/0101000"))
 
 
 def cbr():
@@ -149,13 +163,18 @@ def boj():
     last_err = None
     for y in (year, year - 1):  # 1월엔 아직 올해 발표문이 없을 수 있음
         try:
-            url = find_boj_statement(get(f"https://www.boj.or.jp/en/mopo/mpmdeci/state_{y}/index.htm"))
-            raw = get_bytes(url)
-            text = pdf_text(raw) if url.endswith(".pdf") else raw.decode("utf-8", "replace")
-            return parse_boj(text)
+            urls = find_boj_statements(get(f"https://www.boj.or.jp/en/mopo/mpmdeci/state_{y}/index.htm"))
         except Exception as e:
             last_err = e
-    raise last_err
+            continue
+        for url in urls[:5]:
+            try:
+                raw = get_bytes(url)
+                text = pdf_text(raw) if url.endswith(".pdf") else raw.decode("utf-8", "replace")
+                return parse_boj(text)
+            except Exception as e:
+                last_err = e
+    raise last_err or ValueError("BOJ 조회 실패")
 
 
 def fmt(v):
@@ -198,9 +217,13 @@ def main():
         setnow("AED", sane(fred("IORB", fred_key)))
 
     def do_krw():
-        if not ecos_key:
-            raise RuntimeError("ECOS_API_KEY 없음")
-        setnow("KRW", sane(ecos(ecos_key)))
+        try:
+            setnow("KRW", sane(bok()))
+        except Exception as e:
+            if not ecos_key:
+                raise
+            print("한국은행 표 실패, ECOS 사용:", e)
+            setnow("KRW", sane(ecos(ecos_key)))
 
     run("USD", do_usd)
     run("AED", do_aed)

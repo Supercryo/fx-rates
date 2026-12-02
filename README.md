@@ -17,7 +17,7 @@
 |---|---|
 | USD | FRED `DFEDTARL` / `DFEDTARU` |
 | AED | FRED `IORB` (UAE 기준금리는 IORB에 연동) |
-| KRW | 한국은행 ECOS `722Y001` / `0101000` |
+| KRW | 한국은행 홈페이지 기준금리 표 (실패 시 ECOS `722Y001` 일별) |
 | RUB | 러시아 중앙은행 Key Rate 페이지 |
 | CHF | SNB 데이터 포털 `snbgwdzid` (`LZ`) |
 | JPY | 일본은행 최신 Statement on Monetary Policy |
