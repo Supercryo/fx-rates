@@ -40,8 +40,6 @@
       "note": "Fed 연동(달러 페그) · Fed 인상 시 동반 인상"
     }
   },
-  "nowAsOf": "2026-12-02 10:58 KST",
-  "nowErrors": {
-    "JPY": "ValueError: BOJ 발표문 링크 없음"
-  }
+  "nowAsOf": "2026-12-02 11:00 KST",
+  "nowErrors": {}
 }
