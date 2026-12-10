@@ -35,11 +35,11 @@
     },
     "AED": {
       "bank": "UAE 중앙은행",
-      "now": 3.9,
+      "now": 4.15,
       "exp": 4.4,
       "note": "Fed IORB 연동(12/10 4.15%) · Fed 1월 인상 68%"
     }
   },
-  "nowAsOf": "2026-12-09 16:12 KST",
+  "nowAsOf": "2026-12-10 19:51 KST",
   "nowErrors": {}
 }
